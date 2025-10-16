@@ -31,12 +31,32 @@ def exit_callback(
     stack: contextlib.ExitStack = _STACK.get()
     return stack.callback(callback, *args, **kwds)
 
+
 async def enter_async_context(context_manager: AsyncContextManager[T]) -> T:
     stack: contextlib.AsyncExitStack = _STACK.get()
     return await stack.enter_async_context(context_manager)
 
 
 def with_exit_stack(fn):
+    """
+    A decorator that wraps the functions context in an ExitStack.
+
+    Functions in python can have four flavors:
+    - Normal functions
+    - Generator functions
+    - Async functions
+    - Async generator functions
+
+    Examples
+    >>> --------
+    >>> from raii import with_exit_stack
+    >>> from raii import enter_context
+    >>> @with_exit_stack
+    >>> def my_function(...):
+    >>>     resource = enter_context(my_context_manager())
+    >>>     ...
+    >>>     return result
+    """
     if inspect.isgeneratorfunction(fn):
         @functools.wraps(fn)
         def gen_wrapper(*args, **kwargs):
@@ -52,15 +72,22 @@ def with_exit_stack(fn):
         return gen_wrapper
 
     if inspect.isasyncgenfunction(fn):
-        # @functools.wraps(fn)
-        # async def agen_wrapper(*args, **kwargs):
-        #     async with contextlib.AsyncExitStack() as stack:
-        #         _STACK.set(stack)
-        #         gen = fn(*args, **kwargs)
-        #         async for value in gen:
-        #             yield value
-        # return agen_wrapper
-        raise NotImplementedError("Create a ticket for Jens")
+        @functools.wraps(fn)
+        async def agen_wrapper(*args, **kwargs):
+            ctx = contextvars.copy_context()
+            async with contextlib.AsyncExitStack() as stack:
+                ctx.run(_STACK.set, stack)
+                agen = ctx.run(fn, *args, **kwargs)
+                loop = asyncio.get_running_loop()
+                while True:
+                    try:
+                        yield await loop.create_task(
+                            anext(agen),
+                            context=ctx,
+                        )
+                    except StopAsyncIteration:
+                        break
+        return agen_wrapper
 
     if inspect.iscoroutinefunction(fn):
         @functools.wraps(fn)

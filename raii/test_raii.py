@@ -85,7 +85,6 @@ def test_with_exit_stack_async():
     assert value['value'] == 1  # type: ignore
 
 
-@pytest.mark.skip("Not implemented yet")
 def test_with_exit_stack_async_generator():
     value = None
     @with_exit_stack
@@ -94,8 +93,8 @@ def test_with_exit_stack_async_generator():
         value = enter_context(context_manager())  # type: ignore
         assert value['value'] == 0
         yield True
-
+    agen = test()
     async def gather():
-        return [i async for i in test()]
+        return [i async for i in agen]
     assert list(asyncio.run(gather()))[0]
     assert value['value'] == 1  # type: ignore
